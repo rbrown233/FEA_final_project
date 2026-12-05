@@ -1,0 +1,62 @@
+Audit basis: Static inspection of the three retained generated modules, searchable attached main.py—which you confirmed is identical to femsolver.py—and the supplied Figure 1. No imports, FEM analyses, gradient checks, or optimization were executed. No files were changed.
+Priority 1 — Correct before optimization
+1. Convergence can be missed at a stationary solution
+Location: slp_optimizer.py, lines 222–255.
+Convergence is checked only after accepted steps and requires three qualifying accepted iterations. If a feasible KKT point produces zero or negligible predicted reduction, every subsequent attempt is rejected, the move limit shrinks, and the optimizer reports stagnation—even when started at a solution.
+Targeted correction: Check independent feasibility and KKT conditions before rejecting a negligible-prediction step. Add a separate stationary-point termination route requiring fresh FEM verification and a small local optimality measure. Do not manufacture accepted steps or declare convergence from small prediction alone.
+2. KKT tolerances depend excessively on arbitrary W_ref
+Location: slp_optimizer.py, lines 146–157; runner --w-ref.
+The normalization uses:
+pythonRun CodeRunning...Complete!Failednorm = max(1.0, max(abs(grad)))
+
+A sufficiently large W_ref makes the objective gradient tiny. Zero multipliers can then satisfy the absolute KKT threshold at a nonstationary feasible point.
+Targeted correction: Normalize stationarity and complementarity by a positive objective-gradient scale that scales proportionally with 1/W_ref, rather than flooring it at one. Apply the same normalization when constructing the diagnostic LP. Guard against numerically unusable reference weights.
+3. Penalty safeguard can repeatedly increase its own reference value
+Location: slp_optimizer.py, lines 108–119.
+Elastic-LP constraint multipliers can reach the slack cost mu. If a constraint has a small positive slack within feasibility_tol, the “slack-free” branch can request 1.1*mu repeatedly. This can exhaust steering safeguards without establishing that the penalty is inadequate.
+Targeted correction: Do not use feasibility_tol to classify the model as exactly slack-free for this safeguard. Base multiplier updates on a genuinely slack-free hard-constraint LP, or exclude slack-saturated multipliers using an LP-scale test. Keep restoration-based steering separate from this multiplier safeguard.
+4. FEM step acceptance checks finiteness but not numerical equilibrium
+Location: truss_problem.evaluate(); slp_optimizer.py, trial evaluation.
+The solver’s explicit equilibrium check is in its file-oriented main(), which the wrapper bypasses. A finite but inaccurate state can therefore influence merit acceptance until final verification.
+Targeted correction: After each state solution, check scaled free-DOF equilibrium and prescribed displacements before returning the state. Treat failures as numerical trial rejection. Also validate the derived weight, objective, stresses, and constraints for finiteness.
+Priority 2 — Verification and reporting consistency
+5. Configurable verification tolerances are not propagated through the optimizer
+Location: slp_optimizer.py, line 262; run_truss.py, lines 31–34 and 224–229.
+The optimizer uses verify_design() defaults for equilibrium, BC, and recovery tolerances. The runner subsequently uses CLI values. Consequently, the two checks can disagree despite nominally sharing configuration.
+Targeted correction: Pass one explicit verification configuration through both layers. If the runner’s additional verification fails, update the reported status/message—not merely success=False while retaining status='converged'.
+6. Direct optimizer gradient checking differs from runner checking
+Location: truss_problem.check_sensitivities() versus run_truss.gradient_check().
+The direct optimizer precheck checks only constraint derivatives using a different error metric and fixed defaults. The runner checks physical weight, normalized objective, and every constraint derivative using configurable mixed tolerances.
+Targeted correction: Consolidate the diagnostic contract or accept a supplied gradient-check result/callback. Ensure direct optimizer use has the same weight checks and near-zero-derivative protection. The runner’s current bound-aware stencils are appropriate for this model.
+7. Failure logs can omit the attempted step and updated penalty
+Location: slp_optimizer.py, lines 217 and 257–259.
+If steering fails, the detailed attempt record has not yet been appended. Penalty increases made inside _steered_step() are also lost because its updated value is returned only on success.
+Targeted correction: Register an attempt before steering, record each penalty update, and preserve the latest penalty and failure phase on exceptions. Log current/trial merit values as well as reductions and ratios.
+8. Runner exceptions can discard reproducibility reports
+Location: run_truss.py, final FEM evaluation and top-level exception handler.
+An exception during prechecking or final verification exits before writing report.json. Also, the runner does not retain the optimizer’s final penalty or accepted-step count.
+Targeted correction: Write a structured failure report in an exception-safe finalization block; preserve configuration, hashes, available history, final penalty, accepted-step count, and verification failure details.
+Priority 3 — Numerical safeguards and clarity
+9. Merit subtraction is vulnerable to cancellation at large penalties
+Location: slp_optimizer.assess_trial().
+Subtracting two large merit totals can lose a small actual reduction.
+Targeted correction: Compute:
+$$\Delta\Phi=(f_k-f_t)+\mu\,[v(g_k)-v(g_t)]$$
+directly, and check the result for finiteness. Log both components. Retain the same frozen penalty for actual and predicted reduction.
+10. Strengthen LP and independent verification checks
+Locations: _lp(), linearized_step(), verify_design().
+Explicit LP checks omit slack nonnegativity and dual finiteness. verify_design() does not independently check constrained reaction consistency or stress/force consistency, although the runner does.
+Targeted correction: Check slacks against LP tolerance, validate dual arrays, and incorporate the runner’s reaction/stress checks into the reusable verifier. Add explicit reaction shape (12,) validation in evaluate().
+Audited items requiring no formula or model correction
+
+Figure 1 numbering matches: all ten connectivity rows, both 360-in bays, diagonal crossings without nodes, and both left supports.
+Case 1 loads match: −100 kips at each of paper nodes 2 and 4; total −200 kips.
+Units match: stiffness argument EA/L in kip/in; recovered forces in kips; stresses in ksi; weight in lb.
+Adjoint sign matches: residual Ku−F; Jacobian explicit − adjoint.T @ residual_derivative.
+Explicit stress area dependence is included correctly and cancels analytically.
+Constraint ordering and shapes match: 20 signed stress inequalities plus 16 signed displacement inequalities; Jacobian (36,10).
+Area bounds and elastic LP formulation match: lower bound 0.1 in², no finite upper bound, finite move bounds, nonnegative elastic slacks.
+Predicted merit reduction matches the linearized model, and rejected trials do not overwrite the accepted state.
+Penalty, FEM adjoints, and LP multipliers are distinct variables.
+
+These are inspection findings, not executed verification results.
