@@ -1,13 +1,8 @@
-"""Finite-element solver for 2D and 3D trusses, with optional thermal loading.
+"""Mechanical finite-element analysis for 2D and 3D trusses.
 
-Input and output files contain raw Python lists.  Node numbering is zero-based.
-The spatial dimension is inferred from the nodal-coordinate file: each node
-contributes the global degrees of freedom [ux, uy] in 2D and [ux, uy, uz] in 3D.
-
-Thermal expansion is activated only when both optional element-wise input files
-are present: thermal_expansion_coeff.txt and temperature_change.txt.  Each then
-contributes an equivalent nodal load to the global right-hand side, and the
-recovered axial force uses the mechanical extension alone.
+Read raw Python lists from input/ and write raw result lists to output/.
+Node numbering is zero-based. Each node has [ux, uy] in 2D or [ux, uy, uz]
+in 3D. Element stiffness inputs are EA/L in kip/in.
 """
 
 from ast import literal_eval
@@ -17,6 +12,8 @@ import numpy as np
 
 
 BASE_DIR = Path(__file__).resolve().parent
+INPUT_DIR = BASE_DIR / "input"
+OUTPUT_DIR = BASE_DIR / "output"
 
 INPUT_NAMES = {
     "coordinates": ("nodal_coordinates.txt", "nodal coordinates.txt"),
@@ -25,35 +22,24 @@ INPUT_NAMES = {
     "forces": ("external_nodal_forces.txt", "external nodal forces.txt"),
     "bcs": ("displacement_BCs.txt", "displacement BCs.txt"),
 }
-THERMAL_INPUT_NAMES = {
-    "alpha": ("thermal_expansion_coeff.txt", "thermal expansion coeff.txt"),
-    "temperature": ("temperature_change.txt", "temperature change.txt"),
-}
 OUTPUT_NAMES = {
     "displacements": ("nodal_displacements.txt", "nodal displacements.txt"),
     "reactions": ("reaction_forces.txt", "reaction forces.txt"),
     "internal": ("internal_forces.txt", "internal forces.txt"),
+    "stresses": ("member_stresses_ksi.txt",),
 }
 
 
-def find_file(names):
+def find_file(names, directory):
     for name in names:
-        path = BASE_DIR / name
+        path = Path(directory) / name
         if path.exists():
             return path
-    return BASE_DIR / names[0]
+    return Path(directory) / names[0]
 
 
-def find_existing_file(names):
-    for name in names:
-        path = BASE_DIR / name
-        if path.exists():
-            return path
-    return None
-
-
-def read_input_list(names):
-    path = find_file(names)
+def read_input_list(names, directory=INPUT_DIR):
+    path = find_file(names, directory)
     try:
         value = literal_eval(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
@@ -65,12 +51,12 @@ def read_input_list(names):
     return value
 
 
-def define_model():
-    coordinates = np.asarray(read_input_list(INPUT_NAMES["coordinates"]), dtype=float)
-    connectivity = np.asarray(read_input_list(INPUT_NAMES["connectivity"]), dtype=int)
-    stiffnesses = np.asarray(read_input_list(INPUT_NAMES["stiffnesses"]), dtype=float)
-    loads = np.asarray(read_input_list(INPUT_NAMES["forces"]), dtype=float)
-    bcs = read_input_list(INPUT_NAMES["bcs"])
+def define_model(directory=INPUT_DIR):
+    coordinates = np.asarray(read_input_list(INPUT_NAMES["coordinates"], directory), dtype=float)
+    connectivity = np.asarray(read_input_list(INPUT_NAMES["connectivity"], directory), dtype=int)
+    stiffnesses = np.asarray(read_input_list(INPUT_NAMES["stiffnesses"], directory), dtype=float)
+    loads = np.asarray(read_input_list(INPUT_NAMES["forces"], directory), dtype=float)
+    bcs = read_input_list(INPUT_NAMES["bcs"], directory)
 
     if coordinates.ndim != 2 or len(coordinates) == 0:
         raise ValueError("Nodal coordinates must have shape (number of nodes, number of dimensions).")
@@ -90,8 +76,6 @@ def define_model():
     if np.any(stiffnesses <= 0.0) or np.any(~np.isfinite(loads)):
         raise ValueError("Element stiffnesses must be positive and forces finite.")
 
-    alpha, temperature_change = read_thermal_inputs(len(connectivity))
-
     prescribed = []
     if any(not isinstance(entry, list) or len(entry) != ndim for entry in bcs):
         raise ValueError("Each displacement BC must list one value per dimension.")
@@ -106,28 +90,7 @@ def define_model():
                     raise ValueError("Prescribed displacements must be finite or None.")
                 values.append(value)
         prescribed.append(values)
-    return (coordinates, connectivity, stiffnesses, loads.reshape(-1), prescribed,
-            ndim, alpha, temperature_change)
-
-
-def read_thermal_inputs(number_of_elements):
-    """Return (alpha, temperature change) per element, or (None, None) if unused."""
-    alpha_path = find_existing_file(THERMAL_INPUT_NAMES["alpha"])
-    temperature_path = find_existing_file(THERMAL_INPUT_NAMES["temperature"])
-    if (alpha_path is None) != (temperature_path is None):
-        raise ValueError(
-            "Both thermal input files are required: "
-            f"{THERMAL_INPUT_NAMES['alpha'][0]} and {THERMAL_INPUT_NAMES['temperature'][0]}."
-        )
-    if alpha_path is None:
-        return None, None
-    alpha = np.asarray(read_input_list(THERMAL_INPUT_NAMES["alpha"]), dtype=float)
-    temperature_change = np.asarray(read_input_list(THERMAL_INPUT_NAMES["temperature"]), dtype=float)
-    if alpha.shape != (number_of_elements,) or temperature_change.shape != (number_of_elements,):
-        raise ValueError("Thermal inputs must contain one value per element.")
-    if np.any(~np.isfinite(alpha)) or np.any(~np.isfinite(temperature_change)):
-        raise ValueError("Thermal expansion coefficients and temperature changes must be finite.")
-    return alpha, temperature_change
+    return coordinates, connectivity, stiffnesses, loads.reshape(-1), prescribed, ndim
 
 
 def element_geometry(x1, x2):
@@ -147,12 +110,6 @@ def element_operator(x1, x2):
 def element_stiffness(x1, x2, axial_stiffness):
     _, _, projection = element_operator(x1, x2)
     return axial_stiffness * np.outer(projection, projection)
-
-
-def element_thermal_force(x1, x2, axial_stiffness, alpha, temperature_change):
-    """Equivalent nodal load of a free thermal extension: k L alpha dT B^T."""
-    length, _, projection = element_operator(x1, x2)
-    return axial_stiffness * length * alpha * temperature_change * projection
 
 
 def node_dofs(node, ndim):
@@ -175,18 +132,6 @@ def assemble_global_stiffness(coordinates, connectivity, stiffnesses, ndim):
         )
         global_stiffness[np.ix_(dofs, dofs)] += local_stiffness
     return global_stiffness
-
-
-def assemble_thermal_forces(coordinates, connectivity, stiffnesses, alpha, temperature_change, ndim):
-    thermal_forces = np.zeros(ndim * len(coordinates))
-    if alpha is None:
-        return thermal_forces
-    for element, (nodes, axial_stiffness) in enumerate(zip(connectivity, stiffnesses)):
-        thermal_forces[element_dofs(nodes, ndim)] += element_thermal_force(
-            coordinates[nodes[0]], coordinates[nodes[1]], axial_stiffness,
-            alpha[element], temperature_change[element],
-        )
-    return thermal_forces
 
 
 def solve_system(global_stiffness, force_vector, prescribed, ndim):
@@ -216,42 +161,71 @@ def solve_system(global_stiffness, force_vector, prescribed, ndim):
     return displacement, reactions, free
 
 
-def recover_internal_forces(coordinates, connectivity, stiffnesses, displacement, ndim,
-                            alpha=None, temperature_change=None):
-    """Axial force from the mechanical extension: N = k (B d - L alpha dT)."""
+def recover_internal_forces(coordinates, connectivity, stiffnesses, displacement, ndim):
+    """Axial force N = (EA/L) times the projected nodal displacement difference."""
     internal = []
-    for element, (nodes, axial_stiffness) in enumerate(zip(connectivity, stiffnesses)):
-        length, _, projection = element_operator(coordinates[nodes[0]], coordinates[nodes[1]])
+    for nodes, axial_stiffness in zip(connectivity, stiffnesses):
+        _, _, projection = element_operator(coordinates[nodes[0]], coordinates[nodes[1]])
         axial_extension = projection @ displacement[element_dofs(nodes, ndim)]
-        thermal_extension = 0.0
-        if alpha is not None:
-            thermal_extension = length * alpha[element] * temperature_change[element]
-        internal.append(axial_stiffness * (axial_extension - thermal_extension))
+        internal.append(axial_stiffness * axial_extension)
     return np.asarray(internal)
 
 
-def write_output_list(names, values):
+def write_output_list(names, values, directory):
     output = values.tolist() if isinstance(values, np.ndarray) else values
-    (BASE_DIR / names[0]).write_text(repr(output) + "\n", encoding="utf-8")
+    (Path(directory) / names[0]).write_text(repr(output) + "\n", encoding="utf-8")
+
+
+def analyze_load_cases(coordinates, connectivity, stiffnesses, areas, loads, prescribed, evaluation_count=None):
+    """Analyze one design under several loads, assembling its stiffness only once."""
+    ndim = coordinates.shape[1]
+    if areas.shape != (len(connectivity),) or np.any(~np.isfinite(areas)) or np.any(areas <= 0):
+        raise ValueError("There must be one finite positive area per member.")
+    global_stiffness = assemble_global_stiffness(coordinates, connectivity, stiffnesses, ndim)
+    if not np.all(np.isfinite(global_stiffness)):
+        raise ValueError("Element stiffnesses produced a nonfinite global matrix.")
+    results = []
+    for force_vector in loads:
+        force_vector = np.asarray(force_vector, dtype=float).reshape(-1)
+        if evaluation_count is not None:
+            evaluation_count[0] += 1  # Mutable counter also records an attempted solve that fails.
+        displacement, reactions, free = solve_system(global_stiffness, force_vector, prescribed, ndim)
+        internal = recover_internal_forces(coordinates, connectivity, stiffnesses, displacement, ndim)
+        stresses = internal / areas
+        residual = global_stiffness @ displacement - force_vector
+        if not all(np.all(np.isfinite(value)) for value in [displacement, reactions, internal, stresses]):
+            raise RuntimeError("FEM produced nonfinite results.")
+        if not np.allclose(residual[free], 0.0, atol=1e-9):
+            raise RuntimeError("Free-DOF equilibrium residual is not near zero.")
+        results.append({"coordinates": coordinates, "connectivity": connectivity,
+                        "forces": force_vector.reshape((-1, ndim)), "boundary_conditions": prescribed,
+                        "areas": areas, "stiffnesses": stiffnesses,
+                        "displacements": displacement.reshape((-1, ndim)),
+                        "reactions": reactions.reshape((-1, ndim)), "internal_forces": internal,
+                        "stresses": stresses})
+    return results
+
+
+def save_results(results, directory):
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, key in [("displacements", "displacements"), ("reactions", "reactions"),
+                      ("internal", "internal_forces"), ("stresses", "stresses")]:
+        write_output_list(OUTPUT_NAMES[name], results[key], directory)
+
+
+def run_analysis(input_directory=INPUT_DIR, output_directory=OUTPUT_DIR):
+    """Preserve standalone file-based FEM analysis for the selected input load."""
+    coordinates, connectivity, stiffnesses, loads, prescribed, ndim = define_model(input_directory)
+    areas = np.asarray(read_input_list(("cross_sectional_areas.txt",), input_directory), dtype=float)
+    results = analyze_load_cases(coordinates, connectivity, stiffnesses, areas, [loads], prescribed)[0]
+    save_results(results, output_directory)
+    return results
 
 
 def main():
-    (coordinates, connectivity, stiffnesses, loads, prescribed,
-     ndim, alpha, temperature_change) = define_model()
-    global_stiffness = assemble_global_stiffness(coordinates, connectivity, stiffnesses, ndim)
-    forces = loads + assemble_thermal_forces(
-        coordinates, connectivity, stiffnesses, alpha, temperature_change, ndim
-    )
-    displacement, reactions, free = solve_system(global_stiffness, forces, prescribed, ndim)
-    internal = recover_internal_forces(
-        coordinates, connectivity, stiffnesses, displacement, ndim, alpha, temperature_change
-    )
-    residual = global_stiffness @ displacement - forces
-    if not np.allclose(residual[free], 0.0, atol=1.0e-9):
-        raise RuntimeError("Free-DOF equilibrium residual is not near zero.")
-    write_output_list(OUTPUT_NAMES["displacements"], displacement.reshape((-1, ndim)))
-    write_output_list(OUTPUT_NAMES["reactions"], reactions.reshape((-1, ndim)))
-    write_output_list(OUTPUT_NAMES["internal"], internal)
+    run_analysis()
+    print("Analysis complete. Results saved in output/.")
 
 
 if __name__ == "__main__":

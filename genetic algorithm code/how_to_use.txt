@@ -1,0 +1,122 @@
+TRUSS SIZING OPTIMIZATION
+
+Open main.py, change the settings at the top, then run:
+    python main.py
+
+TRUSS can be "10-bar", "25-bar", "72-bar", or "200-bar".
+LOAD_CASE selects case 1 or 2 of the 10-bar problem; these are separate
+optimization problems. For the other benchmarks, one design satisfies all
+required cases: two for 25/72 bars, three for 200 bars. LOAD_CASE then only
+selects the case displayed in the deformation plot and root FEM output files.
+
+The remaining settings in main.py control population size, generations,
+tournament size, crossover probability, mutation endpoints, elite count,
+penalty coefficient and random seed. Mutation probability is calculated as
+1 / number of independent areas. SHOW_PLOTS=True displays the saved figures
+when a GUI-capable Matplotlib backend is available. Headless runs save them.
+
+The default penalty is 17488.335850189425 lb per unit normalized violation,
+retaining the previous active 72-bar value. It is a directly editable constant
+for the selected problem; no automatic scaling, multiplier or schedule remains.
+This is a starting tuning choice, not a validated universal coefficient.
+
+WORKFLOW
+
+main.py configures geometry, grouping, loads and constraints; runs the GA;
+then freshly checks the best feasible chromosome under every required load.
+There is no starting structural design or uniform 20 in^2 area setting.
+Initial chromosomes are sampled uniformly. Candidate designs are evaluated
+in memory and never written to input/ or output/ during the search.
+
+A chromosome contains independent areas. Member areas are A = G @ x, and
+member axial stiffnesses are E*A/L. All final FEM files and structural plots
+use those same optimized areas and recalculated stiffnesses for every case.
+Only the chosen best feasible chromosome is saved as an optimized design.
+
+For the 200-bar model, the reference gives no upper area bounds. Uniform
+sampling on [minimum,infinity) is impossible, so its finite initial sampling
+width is derived from max(sum(abs(nodal loads))) / minimum stress allowable.
+This is 56.1 in^2 for the existing three-case definition, giving initial
+sampling intervals [0.1,56.2]. It is a sampling heuristic, not an upper area
+constraint: area_constraints.txt keeps None. Mutation may grow above the
+sampling range and clips only at the lower bound for unbounded variables.
+Finite bounds use their actual interval for sampling and mutation scaling.
+No arbitrary initial area inputs are used for this calculation.
+
+The GA retains real encoding, tournament selection, per-gene arithmetic
+crossover, Gaussian mutation and cached elites. Mutation strength decreases
+linearly from .05 at generation zero to .001 at the final generation.
+Fitness = weight + penalty_coefficient * total_normalized_violation.
+The lightest feasible design is tracked separately from scalar fitness.
+Total normalized violation <= 1e-8 is treated as zero. Stress allowables are
+member-specific. None displacement limits are skipped; zero limits use a
+1-inch normalization scale. Support boundary conditions are separate.
+
+FILES
+
+input/ contains geometry, zero-based connectivity, support displacements,
+grouping matrix, tensile/compressive/displacement/area bounds, all required
+loads in load_cases.txt, and the selected load in external_nodal_forces.txt.
+Stress/area/displacement bounds are explicit [minimum,maximum] pairs.
+Grouping rows are members and columns are independent area variables.
+After success, cross_sectional_areas.txt and element_stiffnesses.txt contain
+only the final verified optimized design; they are absent if no design passes.
+Materials and geometry definitions remain in configure_truss.py.
+
+Six optimization-specific files are kept in output/:
+    optimization_history.txt
+        Header followed by generation 0 through the final generation.
+        Columns: generation, minimum fitness, average fitness, best feasible
+        weight (lb), average total violation, feasible percentage.
+        Failed/nonfinite evaluations are excluded from averages. Missing
+        values are None. No population snapshots or extra statistics are saved.
+    optimized_independent_areas.txt
+        Flat independent area list (in^2), in grouping-matrix column order.
+    optimized_cross_sectional_areas.txt
+        Flat member area list (in^2), in connectivity/member order.
+    optimized_element_stresses.txt
+        [[case_number, [member stresses...]], ...], ksi, tension positive.
+    optimized_nodal_displacements.txt
+        [[case_number, [[ux,uy,(uz)], ...]], ...], inches, node-major order.
+    optimization_summary.txt
+        [name,value] rows with status, weight, fitness, utilization maxima,
+        reference comparison where available, settings, runtime and counts.
+
+Existing FEM result filenames are retained: nodal_displacements.txt,
+reaction_forces.txt, internal_forces.txt and member_stresses_ksi.txt.
+Root files contain the selected case. Multi-case runs also save every case
+in output/load_case_1/, load_case_2/ (and load_case_3/ where applicable).
+All correspond to the same optimized design. Reactions/forces are in kips.
+The standalone solver still works with the final inputs: python femsolver.py.
+
+All numerical files use raw Python lists, readable with ast.literal_eval.
+If no feasible design is found, the four optimized lists are empty and old
+FEM outputs, optimized area/stiffness inputs and structural figures are removed.
+The summary explicitly reports failure and convergence is still plotted.
+Evaluation counts include final verification; runtime excludes plotting/display.
+
+THREE FIGURES IN plots/
+
+optimization_convergence.png: fitness, best feasible weight, average violation,
+and feasible population percentage. Noisy averages show raw data plus a
+trailing 10-generation mean; no zero padding or alteration of saved data.
+optimized_truss.png: utilization envelope over all cases, plus the optimized
+undeformed/deformed geometry. Thickness uses optimized member areas; no member
+is removed. Blue nodes are free, green nodes have a prescribed displacement.
+optimized_areas.png: optimized independent area groups and their lower bounds.
+There are no original-design comparisons, weight-reduction calculations,
+population statistics plots or experimental comparison runs.
+
+SOURCE NOTES
+
+Benchmark geometry/materials: ../Literature Review/1306.1454v1.pdf.
+Selected loads and limits: Kim and Byun (2020), Sections 3.1-3.4 and Table 6:
+    https://www.mdpi.com/2227-7390/8/7/1087
+The verified 10-bar reference weights are 5060.8540 lb for case 1 and
+4676.9239 lb for case 2 (Tables 2/3). No published area vectors or reference
+weights for the other formulations are assumed. The existing 200-bar geometry
+uses four 240-inch bays, whereas the 2020 diagram labels 120-inch bays; that
+inherited geometry difference is unchanged. Members 112/113 stay in group 16,
+corroborated by the older paper's Table 12 and Awad (2021), Table 16.
+The 25-bar compression limits are fixed Table 6 allowables, not a newly
+introduced buckling law. Weight uses lb/in^3; FEM uses inches, in^2, ksi and kips.
