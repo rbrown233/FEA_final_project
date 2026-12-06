@@ -231,6 +231,15 @@ def solve_slp(problem, A0, options=None):
                     trial_error = True
                     record['reason'] = f"Trial FEM failure: {exc}"
             history.append(record)
+            # A stationary point need not supply another accepted improvement.
+            # The existing independent final verification still gates success.
+            if step['predicted'] <= options.prediction_tol:
+                convergence = check_convergence(state, None, J, problem, options)
+                record['convergence'] = convergence.copy()
+                if convergence['feasible'] and convergence['kkt_ok']:
+                    status, message = ('converged',
+                                       'Feasible KKT point with no meaningful predicted improvement.')
+                    break
             if record['accepted']:
                 previous, state = state, trial
                 A = state.A.copy()
