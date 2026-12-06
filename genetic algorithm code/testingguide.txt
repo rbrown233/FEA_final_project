@@ -1,0 +1,46 @@
+Testing guide
+Place all four modules together, keeping the supplied solver named femsolver.py.
+bash
+python -m venv .venv
+# Linux/macOS:
+source .venv/bin/activate
+# Windows PowerShell instead:
+# .venv\Scripts\Activate.ps1
+
+python -m pip install numpy scipy
+python -m pip freeze > requirements-lock.txt
+
+# Compile syntax only; does not execute module bodies:
+python -m py_compile femsolver.py truss_problem.py slp_optimizer.py run_truss.py
+
+# One FEM state solution, default areas = ten values of 20 in²:
+python run_truss.py analysis --output results/analysis
+
+# Every weight and normalized constraint derivative:
+python run_truss.py gradcheck --output results/gradcheck
+
+# Repeat with a different finite-difference step:
+python run_truss.py gradcheck --fd-step 1e-6 --output results/gradcheck-small
+
+# Exercise one-sided differences at the lower area bound:
+python run_truss.py gradcheck --areas 0.1 20 20 20 20 20 20 20 20 20 \
+  --output results/gradcheck-bound
+
+# Optimization: runs only when explicitly invoked:
+python run_truss.py optimize --set initial_move=0.2 --set kkt_tol=1e-5 \
+  --output results/optimization
+Outputs: Each run writes report.json. Gradient checking also writes gradient_derivatives.csv, containing all 370 physical-weight/constraint derivatives, their analytical and finite-difference values, errors, thresholds, and pass indicators. Normalized objective-gradient errors are recorded separately.
+The derivative criterion is
+\mid a-b\mid \leq \text{atol}+\text{rtol}\max⁡\left(\mid ,\; a\mid \mid b\mid \right).
+
+Interior differences are central; bound-adjacent differences use second-order one-sided stencils without clipping perturbations. Repeat across step sizes to assess truncation and roundoff.
+Verification checklist
+	Free equilibrium: inspect (K @ u - F)[free], reported in kips and relative to the load scale.
+	Reactions: check constrained reactions against the residual, total force balance, and total moment balance.
+	Force/stress consistency: compare recovered forces with independently computed axial-extension forces; check sigma = N/A.
+	Actual feasibility: inspect dimensional stresses, free displacements, and area bounds—not elastic slacks or linearized predictions. Optimization performs a fresh final FEM evaluation.
+	Convergence: require optimizer convergence and final feasibility/numerical checks. Small changes alone are insufficient.
+For robustness, repeat optimization with uniform starts of 10, 20, and 40 in², using --areas, and initial moves of 0.1, 0.2, and 0.4. Use distinct output directories. To isolate starting-point effects, keep objective normalization fixed, for example --w-ref 8392.935059634513, the reference weight for the default 20-in² start. Compare final weights, feasibility, KKT residuals, and rejection histories—not just termination labels.
+The runner checks connectivity order against your supplied Figure 1 before any paper comparison. Compare paper areas only in that verified member order, with identical Case 1 loading and constraints; reanalyze rounded published areas rather than assuming they remain feasible.
+Retain the modules, original sources, dependency lock file, and reports. Reattach them in a new conversation.
+
