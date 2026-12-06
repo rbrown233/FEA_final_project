@@ -1,0 +1,132 @@
+{
+  "configuration": {
+    "mode": "gradcheck",
+    "areas": [
+      0.1,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0
+    ],
+    "w_ref": null,
+    "output": "results/gradcheck-bound",
+    "fd_step": 1e-05,
+    "grad_atol": 1e-07,
+    "weight_atol": 1e-05,
+    "grad_rtol": 0.0001,
+    "feasibility_tol": 1e-06,
+    "equilibrium_tol": 1e-09,
+    "bc_tol": 1e-12,
+    "recovery_tol": 1e-09,
+    "set": []
+  },
+  "initial_areas": [
+    0.1,
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0,
+    20.0
+  ],
+  "W_ref": 7676.535059634514,
+  "python": "3.14.2",
+  "numpy": "2.5.5",
+  "numbering_verified": true,
+  "source_sha256": {
+    "run_truss.py": "79dad079cd13d55ef7287c58245c2cfcbe9c56576cc9de0cd86992769bd2156d",
+    "truss_problem.py": "a3fe682828b753d1b4ebc17d29e8d195e234ca2c1410e31abe27d0a06bc2a7f5",
+    "femsolver.py": "9bfee11422450b6a5557d1680f5c8b72365e8a5511601bc6905be72c24a79f55",
+    "slp_optimizer.py": "b1b0c02733cf311e634d7c383abc52a4d5ec570668e292ae32a94510494a43f8"
+  },
+  "gradient_check": {
+    "passed": true,
+    "failures": 0,
+    "worst_error_over_allowed": 0.0003094397691424848,
+    "normalized_weight_error": [
+      1.185530674076531e-11,
+      7.582543486258593e-15,
+      7.582543486258593e-15,
+      7.582543486258593e-15,
+      7.582543486258593e-15,
+      7.582543486258593e-15,
+      6.617601886597389e-14,
+      6.617601886597389e-14,
+      6.617601886597389e-14,
+      6.617601886597389e-14
+    ],
+    "normalized_weight_allowed": [
+      5.689615798188209e-07,
+      5.689615786340484e-07,
+      5.689615786340484e-07,
+      5.689615786340484e-07,
+      5.689615786340484e-07,
+      5.689615786340484e-07,
+      7.632118247350957e-07,
+      7.632118247350957e-07,
+      7.632118247350957e-07,
+      7.632118247350957e-07
+    ],
+    "stencils": [
+      {
+        "member": 1,
+        "method": "forward",
+        "step": 1e-05
+      },
+      {
+        "member": 2,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 3,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 4,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 5,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 6,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 7,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 8,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 9,
+        "method": "central",
+        "step": 0.0002
+      },
+      {
+        "member": 10,
+        "method": "central",
+        "step": 0.0002
+      }
+    ],
+    "csv": "gradient_derivatives.csv"
+  }
+}
