@@ -1,7 +1,7 @@
 """Benchmark load cases in kips; main.py selects the required cases.
 
 The 10-bar cases are separate problems. Other benchmarks use all their cases.
-Source: Kim and Byun (2020), Mathematics 8(7), 1087, Sections 3.1-3.4.
+Source: Kim and Byun (2020), Mathematics 8(7), 1087, Sections 3.1, 3.2 and 3.4.
 https://www.mdpi.com/2227-7390/8/7/1087
 """
 
@@ -34,19 +34,6 @@ def twenty_five_bar_loads(load_case):
         forces[5] = [0.5, 0.0, 0.0]
     else:
         raise ValueError("25-bar load case must be 1 or 2.")
-    return forces
-
-
-def seventy_two_bar_loads(load_case):
-    """Section 3.3 / Figure 6: nodes 17-20 are the uppermost level."""
-    forces = [[0.0, 0.0, 0.0] for node in range(20)]
-    if load_case == 1:
-        forces[16] = [5.0, 5.0, -5.0]
-    elif load_case == 2:
-        for paper_node in [17, 18, 19, 20]:
-            forces[paper_node - 1] = [0.0, 0.0, -5.0]
-    else:
-        raise ValueError("72-bar load case must be 1 or 2.")
     return forces
 
 
@@ -84,26 +71,43 @@ def select_loads(truss_name, load_case):
     """Return lists directly, so future optimization can avoid file I/O."""
     if type(load_case) is not int:
         raise ValueError("LOAD_CASE must be an integer.")
+    if truss_name in ["test_1", "test_2", "test_3", "test_4"]:
+        if load_case != 1:
+            raise ValueError("Verification cases have only load case 1.")
+        forces = [[0.0, 0.0] for node in range(2 if truss_name in ["test_1", "test_2"] else 3)]
+        if truss_name == "test_1":
+            forces[1][0] = 10.0
+        elif truss_name == "test_2":
+            forces[1][0] = -10.0
+        elif truss_name == "test_3":
+            forces[2][1] = -16.0
+        else:
+            forces[2][0] = 10.0
+        return forces
     if truss_name == "10-bar":
         return ten_bar_loads(load_case)
     if truss_name == "25-bar":
         return twenty_five_bar_loads(load_case)
-    if truss_name == "72-bar":
-        return seventy_two_bar_loads(load_case)
     if truss_name == "200-bar":
         return two_hundred_bar_loads(load_case)
-    raise ValueError("Unknown truss: choose 10-bar, 25-bar, 72-bar, or 200-bar.")
+    raise ValueError("Unknown truss: choose test_1 through test_4, 10-bar, 25-bar, or 200-bar.")
 
 
 def optimization_load_cases(truss_name, load_case):
     """Cases one area design must withstand; 10-bar variants stay separate."""
     select_loads(truss_name, load_case)  # Validate the selected case first.
-    if truss_name == "10-bar":
+    if truss_name == "10-bar" or truss_name in ["test_1", "test_2", "test_3", "test_4"]:
         cases = [load_case]
-    elif truss_name in ["25-bar", "72-bar"]:
+    elif truss_name == "25-bar":
         cases = [1, 2]
     else:  # 200-bar: horizontal, vertical and combined loading.
         cases = [1, 2, 3]
     return [(case, select_loads(truss_name, case)) for case in cases]
+
+
+def create_inputs(truss_name, load_case):
+    """Loading files for the selected optimization problem, in raw list form."""
+    return {"load_cases.txt": [[case, forces] for case, forces in optimization_load_cases(truss_name, load_case)],
+            "external_nodal_forces.txt": select_loads(truss_name, load_case)}
 
 

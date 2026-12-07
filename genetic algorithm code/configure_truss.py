@@ -2,10 +2,10 @@
 
 Selected by main.py. This module defines geometry and writes mechanical inputs.
 Units: coordinates/lengths in inches, area in in^2, E in ksi, stiffness in
-kip/in. Density is weight density in lb/in^3; it is retained for future weight
-calculations and is not added as a self-weight load.
+kip/in. Density is weight density in lb/in^3; it is used for structural weight
+and is not added as a self-weight load.
 
-Source: ../Literature Review/1306.1454v1.pdf, Sections 3.1, 3.5, 3.6 and 3.6.1.
+Source: ../Literature Review/1306.1454v1.pdf, Sections 3.1, 3.5 and 3.6.1.
 """
 
 import math
@@ -67,54 +67,6 @@ def twenty_five_bar():
     element_groups = [
         [1], [2, 3, 4, 5], [6, 7, 8, 9], [10, 11], [12, 13],
         [14, 15, 16, 17], [18, 19, 20, 21], [22, 23, 24, 25],
-    ]
-    return {"coordinates": coordinates, "connectivity": connectivity,
-            "youngs_modulus": youngs_modulus, "density": density,
-            "fixed_nodes": fixed_nodes, "element_groups": element_groups}
-
-
-def seventy_two_bar():
-    """Figure 7 (PDF page 12); material properties in Section 3.6."""
-    # Five square levels, 120 by 120 in, spaced 60 in apart.
-    # Node numbering follows Figure 7: base nodes 1-4, top nodes 17-20.
-    square_corners = [[0.0, 0.0], [120.0, 0.0], [120.0, 120.0], [0.0, 120.0]]
-    coordinates = []
-    for height in [0.0, 60.0, 120.0, 180.0, 240.0]:
-        for x, y in square_corners:
-            coordinates.append([x, y, height])
-
-    # Figure 7 numbers the 18 members of a typical story only.
-    # These are its four columns, eight side diagonals, four upper-edge
-    # members and two upper-plane diagonals, in the figure's local order.
-    story_members = [
-        [1, 5], [2, 6], [3, 7], [4, 8],
-        [1, 6], [2, 5], [2, 7], [3, 6],
-        [3, 8], [4, 7], [4, 5], [1, 8],
-        [5, 6], [6, 7], [7, 8], [8, 5], [5, 7], [6, 8],
-    ]
-    # Extend that local order from the base upward, adding four to node
-    # numbers per story. This is an explicit global numbering convention;
-    # the paper does NOT supply a complete numbered 72-member map.
-    # The groups below use the 2020 Section 3.3 ranges in this local order.
-    connectivity = []
-    for story in range(4):
-        node_offset = 4 * story
-        for first_node, second_node in story_members:
-            connectivity.append([first_node + node_offset, second_node + node_offset])
-    youngs_modulus = 10000.0
-    density = 0.1
-    fixed_nodes = [1, 2, 3, 4]  # All three translations fixed at the base.
-    # Section 3.3 (2020): four groups per story, from the base upward.
-    # Columns, side diagonals, upper edges, then upper-plane diagonals.
-    element_groups = [
-        [1, 2, 3, 4], [5, 6, 7, 8, 9, 10, 11, 12],
-        [13, 14, 15, 16], [17, 18],
-        [19, 20, 21, 22], [23, 24, 25, 26, 27, 28, 29, 30],
-        [31, 32, 33, 34], [35, 36],
-        [37, 38, 39, 40], [41, 42, 43, 44, 45, 46, 47, 48],
-        [49, 50, 51, 52], [53, 54],
-        [55, 56, 57, 58], [59, 60, 61, 62, 63, 64, 65, 66],
-        [67, 68, 69, 70], [71, 72],
     ]
     return {"coordinates": coordinates, "connectivity": connectivity,
             "youngs_modulus": youngs_modulus, "density": density,
@@ -219,21 +171,55 @@ def two_hundred_bar():
             "fixed_nodes": fixed_nodes, "element_groups": element_groups}
 
 
+def verification_truss(name):
+    """Small mechanical trusses with known solutions; connectivity is one-based."""
+    if name in ["test_1", "test_2"]:
+        coordinates = [[0.0, 0.0], [100.0, 0.0]]
+        connectivity = [[1, 2]]
+        prescribed = [[0.0, 0.0], [None, 0.0]]
+        groups = [[1]]
+        fixed_nodes = [1]
+    elif name == "test_3":
+        coordinates = [[0.0, 0.0], [120.0, 0.0], [60.0, 80.0]]
+        connectivity = [[1, 3], [2, 3]]
+        prescribed = [[0.0, 0.0], [0.0, 0.0], [None, None]]
+        groups = [[1, 2]]
+        fixed_nodes = [1, 2]
+    elif name == "test_4":
+        coordinates = [[0.0, 100.0], [0.0, 0.0], [100.0, 0.0]]
+        connectivity = [[1, 2], [1, 3], [2, 3]]
+        prescribed = [[0.0, 0.0], [0.0, None], [None, None]]
+        groups = [[1], [2], [3]]
+        fixed_nodes = [1]
+    else:
+        raise ValueError("Unknown verification case.")
+    return {"coordinates": coordinates, "connectivity": connectivity,
+            "youngs_modulus": 10000.0, "density": 0.1, "fixed_nodes": fixed_nodes,
+            "prescribed": prescribed, "element_groups": groups}
+
+
+def analytical_weight(name):
+    """Known weights used only for the test convergence reference lines."""
+    weights = {"test_1": 5.0, "test_2": 10.0, "test_3": 25.0,
+               "test_4": 0.1*(0.1*100+0.1*100*math.sqrt(2)+0.5*100)}
+    return weights.get(name)
+
+
 def select_truss(name):
+    if name in ["test_1", "test_2", "test_3", "test_4"]:
+        return verification_truss(name)
     if name == "10-bar":
         return ten_bar()
     if name == "25-bar":
         return twenty_five_bar()
-    if name == "72-bar":
-        return seventy_two_bar()
     if name == "200-bar":
         return two_hundred_bar()
-    raise ValueError('TRUSS must be "10-bar", "25-bar", "72-bar", or "200-bar".')
+    raise ValueError('Choose test_1 through test_4, "10-bar", "25-bar", or "200-bar".')
 
 
 def validate_grouping_matrix(matrix, number_of_elements, number_of_groups):
     """Check the binary element-to-independent-area map A = G @ x."""
-    expected_groups = {10: 10, 25: 8, 72: 16, 200: 29}
+    expected_groups = {1: 1, 2: 1, 3: 3, 10: 10, 25: 8, 200: 29}
     if expected_groups.get(number_of_elements) != number_of_groups:
         raise ValueError("The benchmark has an incorrect number of independent area groups.")
     if len(matrix) != number_of_elements or any(len(row) != number_of_groups for row in matrix):
@@ -270,7 +256,7 @@ def create_grouping_matrix(truss):
 
 
 def create_inputs(truss):
-    """Geometry and grouping only; areas/stiffnesses are written after optimization."""
+    """Structure/materials only; areas and stiffnesses follow optimization."""
     coordinates = truss["coordinates"]
     dimensions = len(coordinates[0])
     connectivity = [[i-1, j-1] for i, j in truss["connectivity"]]
@@ -282,8 +268,12 @@ def create_inputs(truss):
     boundary_conditions = []
     for node in range(1, len(coordinates)+1):
         boundary_conditions.append([0.0]*dimensions if node in truss["fixed_nodes"] else [None]*dimensions)
+    if "prescribed" in truss:
+        boundary_conditions = truss["prescribed"]
     return {"nodal_coordinates.txt": coordinates, "connectivity_array.txt": connectivity,
             "displacement_BCs.txt": boundary_conditions,
+            "youngs_modulus.txt": [truss["youngs_modulus"]],
+            "weight_density.txt": [truss["density"]],
             "grouping_matrix.txt": create_grouping_matrix(truss)}
 
 

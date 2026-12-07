@@ -1,29 +1,30 @@
 """Generate explicit optimization bounds; do not change or evaluate the FEM.
 
-Select TRUSS and LOAD_CASE in main.py. Stress is in ksi, displacement in
+Select BENCHMARK in main.py. Stress is in ksi, displacement in
 inches, and area in in^2. Bounds are repeated for every element, global DOF,
 or independent area as appropriate. Importing this module writes no files.
 
-Source: Kim and Byun (2020), Mathematics 8(7), 1087, Sections 3.1-3.4,
+Source: Kim and Byun (2020), Mathematics 8(7), 1087, Sections 3.1, 3.2 and 3.4,
 Table 6. https://www.mdpi.com/2227-7390/8/7/1087
 """
 
 import math
 
-import configure_truss
-import configure_loads
-
-def create_constraints(truss_name, load_case):
+def create_constraints(truss_name, truss):
     """Return all four expanded constraint lists for one verified benchmark."""
-    configure_loads.select_loads(truss_name, load_case)  # Check the selected variant/case.
-    truss = configure_truss.select_truss(truss_name)
-    configure_truss.create_grouping_matrix(truss)
     number_of_elements = len(truss["connectivity"])
     dimensions = len(truss["coordinates"][0])
     number_of_dofs = len(truss["coordinates"]) * dimensions
     displacement = [[None, None] for dof in range(number_of_dofs)]
 
-    if truss_name == "10-bar":
+    if truss_name in ["test_1", "test_2", "test_3", "test_4"]:
+        tensile_limit = 25.0 if truss_name == "test_3" else 20.0
+        compressive_limits = [25.0 if truss_name == "test_3" else 10.0] * number_of_elements
+        minimum_area, maximum_area = 0.1, 5.0
+        displacement_limit = None
+        if truss_name == "test_3":
+            displacement[5] = [-0.1, 0.1]  # Only Node 3's vertical DOF.
+    elif truss_name == "10-bar":
         # Section 3.1: +/-25 ksi; +/-2 in in x,y at all free nodes.
         tensile_limit = 25.0
         compressive_limits = [25.0] * number_of_elements
@@ -40,23 +41,13 @@ def create_constraints(truss_name, load_case):
                 compressive_limits[paper_element - 1] = limit
         minimum_area, maximum_area = 0.01, 3.4
         displacement_limit = 0.35
-    elif truss_name == "72-bar":
-        # Section 3.3: +/-25 ksi; only top-node x,y translations are bounded.
-        tensile_limit = 25.0
-        compressive_limits = [25.0] * number_of_elements
-        minimum_area, maximum_area = 0.1, 4.0
-        displacement_limit = None
-        for paper_node in [17, 18, 19, 20]:
-            for direction in [0, 1]:
-                dof = dimensions * (paper_node - 1) + direction
-                displacement[dof] = [-0.25, 0.25]
     else:  # 200-bar, three-load-case formulation in Section 3.4.
         tensile_limit = 10.0
         compressive_limits = [10.0] * number_of_elements
-        minimum_area, maximum_area = 0.1, None
+        minimum_area, maximum_area = 0.1, 100.0
         displacement_limit = None
-        # No displacement bounds or upper area bound are given for this
-        # selected formulation. Do not substitute the five-case variant.
+        # The project specifies a 100 in^2 upper search bound. This is not
+        # an upper bound claimed by the original three-case reference.
 
     if displacement_limit is not None:
         for paper_node in range(1, len(truss["coordinates"]) + 1):
