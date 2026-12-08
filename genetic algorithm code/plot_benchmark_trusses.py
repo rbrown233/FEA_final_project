@@ -1,8 +1,5 @@
-"""Save benchmark report diagrams without running FEM or changing input/output files.
-
-Run: python plot_benchmark_trusses.py
-Numbering follows configure_truss.py; member numbers are at geometric midpoints.
-"""
+# This code was developed with the assistance of generative AI.
+"""Save geometry and loading diagrams for all configured trusses without running FEM or optimization."""
 
 from pathlib import Path
 import numpy as np
@@ -19,7 +16,7 @@ FORCE_COLORS = ["#ff2020", "#00a6e8", "#9400ff", "#ff8c00", "#ed0090", "#00a66a"
 
 
 def benchmark_data(name):
-    """Read existing definitions in memory; create_inputs does not write files."""
+    """Use shared configuration data without writing optimization inputs."""
     inputs = configure_truss.create_inputs(configure_truss.select_truss(name))
     coordinates = np.asarray(inputs["nodal_coordinates.txt"], dtype=float)
     connectivity = np.asarray(inputs["connectivity_array.txt"], dtype=int)
@@ -61,8 +58,7 @@ def label_elements(ax, coordinates, connectivity, font_size):
         position = midpoints[number-1]
         alignment = "center"
         if midpoints.count(position) > 1:
-            # Crossing members share an anchor; let their labels extend in
-            # opposite directions along their own members instead of hiding one.
+            # Separate labels on members that share a midpoint.
             alignment = "right" if midpoints.index(position) == number-1 else "left"
         if coordinates.shape[1] == 3:
             options = {"zdir": direction}
@@ -78,7 +74,7 @@ def make_figure(data, case=None):
     coordinates, connectivity = data["coordinates"], data["connectivity"]
     ne = len(connectivity)
     size = (13, 20) if ne == 200 else (12, 10) if ne == 25 else (12, 7)
-    if data["name"] in ["test_1", "test_2", "test_3", "test_4"]:
+    if ne <= 2:
         size = (10, 3) if ne == 1 else (9, 7)
     fig = plt.figure(figsize=size, facecolor="white")
     ax = fig.add_subplot(111, projection="3d" if coordinates.shape[1] == 3 else None)
@@ -121,8 +117,7 @@ def make_figure(data, case=None):
         ax.legend(handles=handles, loc="upper right", bbox_to_anchor=(.91, .70),
                   ncol=1, fontsize=11, frameon=False)
     elif ne == 200:
-        # The negative-y margin is empty: place the legend between the
-        # support nodes at y=0 and the x-axis at the bottom of the axes.
+        # Place the legend between the supports and the x-axis.
         ax.legend(handles=handles, loc="center", bbox_to_anchor=(.5, .027),
                   ncol=min(4, len(handles)), fontsize=11, frameon=False)
     else:

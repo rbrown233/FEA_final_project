@@ -1,21 +1,27 @@
-"""Select a benchmark, then run: python main.py."""
+# This code was developed with the assistance of generative AI.
+"""Configure the selected problem, run the optimization, and save its numerical results and plots."""
 
 # USER SETTINGS
-BENCHMARK = "25_bar"
+BENCHMARK = "10_bar_case_1"
 # Available: "test_1", "test_2", "test_3", "test_4",
 #            "10_bar_case_1", "10_bar_case_2", "25_bar", "200_bar".
 POPULATION_SIZE = 100
-MAX_GENERATIONS = 1000
-MIN_GENERATIONS = 200
-STAGNATION_LIMIT = 50
-STAGNATION_TOLERANCE = 0.0001  # Relative improvement of 0.01%.
+
 TOURNAMENT_SIZE = 3
 CROSSOVER_PROBABILITY = 0.90
+
 MUTATION_STRENGTH_MAX = 0.05
 MUTATION_STRENGTH_MIN = 0.001
+
 ELITE_COUNT = 2
-PENALTY_MULTIPLIER = 1.0  # Dimensionless; scales the initial population's median weight.
-RANDOM_SEED = 100
+PENALTY_MULTIPLIER = 1.0  
+
+MAX_GENERATIONS = 1000  
+MIN_GENERATIONS = 200
+STAGNATION_LIMIT = 100  
+STAGNATION_TOLERANCE = 0.000001  
+
+RANDOM_SEED = 100  
 
 from pathlib import Path
 import shutil
@@ -50,7 +56,7 @@ def configure_problem(benchmark, directory):
     upper = np.array([high for low, high in constraints["area_constraints.txt"]])
     loads = [np.asarray(forces, dtype=float).ravel() for case, forces in cases]
     tensile = np.array([high for low, high in constraints["tensile_stress_constraints.txt"]])
-    compression = np.array([-low for low, high in constraints["compressive_stress_constraints.txt"]])
+    compression = np.array([low for low, high in constraints["compressive_stress_constraints.txt"]])
     inputs.update(constraints)
     inputs.update(loading)
     configure_truss.write_inputs(inputs, directory)
@@ -63,7 +69,8 @@ def configure_problem(benchmark, directory):
             "lengths": np.array([femsolver.element_geometry(coordinates[i], coordinates[j])[0] for i, j in connectivity]),
             "lower": lower, "upper": upper,
             "tensile_allowable": tensile, "compressive_allowable": compression,
-            "displacement_bounds": constraints["displacement_constraints.txt"]}
+            "displacement_limits": np.array(configure_constraints.displacement_limits(
+                constraints["displacement_constraints.txt"]), dtype=float)}
 
 
 def clear_previous_results(input_dir, output_dir, plots_dir):
@@ -83,27 +90,23 @@ def maximum_utilizations(final, data):
     for response in final["responses"]:
         stresses = response["stresses"]
         tension = max(tension, float(np.maximum(0, stresses/data["tensile_allowable"]).max()))
-        compression = max(compression, float(np.maximum(0, -stresses/data["compressive_allowable"]).max()))
+        compression = max(compression, float(np.maximum(0, stresses/data["compressive_allowable"]).max()))
     ratios = genetic_algorithm.displacement_utilization(data, final)
     displacement = float(np.nanmax(ratios)) if np.any(~np.isnan(ratios)) else None
     return tension, compression, displacement
 
 
 def save_results(data, result, final, summary, input_dir, output_dir):
-    verified = final is not None and final["feasible"]
-    x = result["best_areas"] if verified else None
+    feasible = final is not None and final["feasible"]
     files = {"optimization_history.txt": [genetic_algorithm.HISTORY_COLUMNS]+result["history"],
-             "optimized_independent_areas.txt": x.tolist() if verified else [],
-             "optimized_cross_sectional_areas.txt": final["areas"].tolist() if verified else [],
-             "optimized_element_stresses.txt": [], "optimized_nodal_displacements.txt": [],
+             "optimized_independent_areas.txt": result["best_areas"].tolist() if feasible else [],
+             "optimized_cross_sectional_areas.txt": final["areas"].tolist() if feasible else [],
              "optimization_summary.txt": [[key, value] for key, value in summary.items()]}
-    if verified:
-        # Exactly the same decoded areas/stiffnesses are used by every final load case.
+    if feasible:
+        # Final load cases share the optimized areas and EA/L stiffnesses.
         configure_truss.write_inputs({"cross_sectional_areas.txt": final["areas"].tolist(),
                                       "element_stiffnesses.txt": final["stiffnesses"].tolist()}, input_dir)
         for case, response in zip(data["case_numbers"], final["responses"]):
-            files["optimized_element_stresses.txt"].append([case, response["stresses"].tolist()])
-            files["optimized_nodal_displacements.txt"].append([case, response["displacements"].tolist()])
             if len(data["case_numbers"]) > 1:
                 femsolver.save_results(response, output_dir/f"load_case_{case}")
             if case == data["selected_case"]:
@@ -117,8 +120,8 @@ def print_summary(data, result, final, summary):
     print(f"Final status: {summary['status']}")
     print(f"STOPPED: {summary['termination_reason']}")
     print(f"Why: {summary['termination_details']}")
-    print(f"Penalty multiplier: {summary['penalty_multiplier']:.10g}; initial population median weight: {summary['initial_population_median_weight']:.10g} lb")
-    print(f"Constant penalty coefficient: {summary['penalty_coefficient']:.10g} lb")
+    print(f"Penalty multiplier: {summary['penalty_multiplier']:.10g}; initial population median weight: {summary['reference_weight']:.10g} lb")
+    print(f"Constant penalty weight: {summary['penalty_weight']:.10g} lb")
     if final is not None and final["feasible"]:
         print(f"Optimized independent areas (in^2): {result['best_areas'].tolist()}")
         print(f"Weight: {final['weight']:.8g} lb; fitness: {final['fitness']:.8g}; total violation: {final['violation']:.6g}")
@@ -146,20 +149,21 @@ def main(directory=BASE_DIR):
     final = None
     if result["best_areas"] is not None:
         # Fresh final FEM: A = G @ x and stiffness = E*A/L, under all required cases.
-        final = genetic_algorithm.evaluate_fitness(result["best_areas"], data, result["penalty_coefficient"])
+        final = genetic_algorithm.evaluate_fitness(result["best_areas"], data, result["penalty_weight"])
         result["candidate_evaluations"] += 1
         result["fem_evaluations"] += final["fem_evaluations"]
-    verified = final is not None and final["feasible"]
+    feasible = final is not None and final["feasible"]
     summary = {"benchmark": BENCHMARK, "truss": data["truss"],
                "load_cases": data["case_numbers"], "selected_case": data["selected_case"],
                "elements": len(data["connectivity"]), "independent_areas": len(data["lower"]),
-               "status": "verified feasible" if verified else "NO verified feasible design found",
-               "weight_lb": final["weight"] if verified else None,
-               "fitness": final["fitness"] if verified else None,
-               "total_violation": final["violation"] if verified else None,
+               "status": "feasible" if feasible else "NO feasible design found",
+               "weight_lb": final["weight"] if feasible else None,
+               "fitness": final["fitness"] if feasible else None,
+               "total_violation": final["violation"] if feasible else None,
+               "penalty_lb": final["penalty"] if feasible else None,
                "penalty_multiplier": result["penalty_multiplier"],
-               "initial_population_median_weight": result["initial_population_median_weight"],
-               "penalty_coefficient": result["penalty_coefficient"], "population_size": POPULATION_SIZE,
+               "reference_weight": result["reference_weight"],
+               "penalty_weight": result["penalty_weight"], "population_size": POPULATION_SIZE,
                "generations": result["generations"], "termination_reason": result["termination_reason"],
                "termination_details": result["termination_details"], "stagnation_count": result["stagnation_count"],
                "max_generations": MAX_GENERATIONS, "min_generations": MIN_GENERATIONS,
@@ -167,7 +171,7 @@ def main(directory=BASE_DIR):
                "random_seed": RANDOM_SEED,
                "candidate_evaluations": result["candidate_evaluations"], "fem_evaluations": result["fem_evaluations"],
                "runtime_seconds": time.perf_counter()-start}
-    if verified:
+    if feasible:
         tension, compression, displacement = maximum_utilizations(final, data)
         summary.update(max_tensile_utilization=tension, max_compressive_utilization=compression,
                        max_displacement_utilization=displacement)

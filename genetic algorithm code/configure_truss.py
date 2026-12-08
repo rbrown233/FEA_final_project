@@ -1,18 +1,15 @@
-"""Generate unloaded benchmark truss inputs for femsolver.py.
+# This code was developed with the assistance of generative AI.
+"""Define the truss geometry, materials, supports, and grouping matrix used to generate input files.
 
-Selected by main.py. This module defines geometry and writes mechanical inputs.
-Units: coordinates/lengths in inches, area in in^2, E in ksi, stiffness in
-kip/in. Density is weight density in lb/in^3; it is used for structural weight
-and is not added as a self-weight load.
-
-Source: ../Literature Review/1306.1454v1.pdf, Sections 3.1, 3.5 and 3.6.1.
+Source: https://arxiv.org/abs/1306.1454
+Najian Asl et al. (2016): Secs. 3.1, 3.5, 3.6.1; Figs. 1, 5, 8; Table 12.
 """
 
 import math
 from pathlib import Path
 
 def ten_bar():
-    """Figure 1 (PDF page 6); material properties in Section 3.1."""
+    """10-bar geometry and materials: Sec. 3.1 and Fig. 1 of the paper."""
     coordinates = [
         [720.0, 360.0],  # Node 1
         [720.0,   0.0],  # Node 2
@@ -26,10 +23,11 @@ def ten_bar():
         [5, 3], [3, 1], [6, 4], [4, 2], [3, 4],
         [1, 2], [5, 4], [6, 3], [3, 2], [4, 1],
     ]
+    # Units: coordinates in inches, E in ksi, weight density in lb/in^3.
     youngs_modulus = 10000.0  # ksi
-    density = 0.1             # lb/in^3
+    density = 0.1             # lb/in^3; self-weight is not applied as a load.
     fixed_nodes = [5, 6]       # Both translations fixed at each support.
-    # Each of the ten members is an independent area (2020 Section 3.1).
+    # Ten independent member areas (Sec. 3.1).
     element_groups = [[1], [2], [3], [4], [5], [6], [7], [8], [9], [10]]
     return {"coordinates": coordinates, "connectivity": connectivity,
             "youngs_modulus": youngs_modulus, "density": density,
@@ -37,9 +35,8 @@ def ten_bar():
 
 
 def twenty_five_bar():
-    """Figure 5 (PDF page 11); material properties in Section 3.5."""
-    # Top nodes are 75 in apart. The middle square is 75 by 75 in; the
-    # support square is 200 by 200 in. Each vertical interval is 100 in.
+    """25-bar geometry and eight groups: Sec. 3.5 and Fig. 5."""
+    # Fig. 5: 75-in top/middle spacing, 200-in base, 100-in vertical intervals.
     coordinates = [
         [-37.5,   0.0, 200.0],  # Node 1
         [ 37.5,   0.0, 200.0],  # Node 2
@@ -63,7 +60,7 @@ def twenty_five_bar():
     youngs_modulus = 10000.0
     density = 0.1
     fixed_nodes = [7, 8, 9, 10]  # All three translations fixed.
-    # One-based paper member numbers, in Table 6 group order (2020).
+    # One-based member groups from Sec. 3.5 and Table 9.
     element_groups = [
         [1], [2, 3, 4, 5], [6, 7, 8, 9], [10, 11], [12, 13],
         [14, 15, 16, 17], [18, 19, 20, 21], [22, 23, 24, 25],
@@ -74,7 +71,7 @@ def twenty_five_bar():
 
 
 def two_hundred_bar():
-    """Figure 8 (PDF page 12); material properties in Section 3.6.1."""
+    """200-bar geometry and 29 area groups: Fig. 8 and Table 12."""
     # Eleven rows alternate between five nodes (240 in apart) and nine
     # nodes (120 in apart). Rows are 144 in apart. The last row is 360 in
     # above the supports. Number nodes left to right, from top to bottom.
@@ -95,31 +92,26 @@ def two_hundred_bar():
     coordinates.append([240.0, 0.0])  # Node 76: fixed
     coordinates.append([720.0, 0.0])  # Node 77: fixed
 
-    # Figure 8 omits labels on many middle members. Repeat its labeled
-    # top/bottom pattern: each two-row panel adds 38 members in order.
+    # Repeat the member numbering pattern shown in Fig. 8.
     connectivity = []
     for panel in range(5):
         top = rows[2 * panel]
         middle = rows[2 * panel + 1]
         bottom = rows[2 * panel + 2]
 
-        # Four horizontal members along the top five-node row.
         for column in range(4):
             connectivity.append([top[column], top[column + 1]])
 
-        # Thirteen members from the top row to the middle row:
-        # one vertical per column and two diagonals per bay.
+        # Connect rows with vertical and diagonal members.
         for column in range(5):
             connectivity.append([top[column], middle[2 * column]])
             if column < 4:
                 connectivity.append([top[column], middle[2 * column + 1]])
                 connectivity.append([top[column + 1], middle[2 * column + 1]])
 
-        # Eight horizontal members along the middle nine-node row.
         for column in range(8):
             connectivity.append([middle[column], middle[column + 1]])
 
-        # Thirteen members from the middle row to the bottom row.
         for column in range(5):
             connectivity.append([middle[2 * column], bottom[column]])
             if column < 4:
@@ -132,9 +124,6 @@ def two_hundred_bar():
     youngs_modulus = 30000.0
     density = 0.283
     fixed_nodes = [76, 77]  # Both translations fixed at each support.
-    # Standard 29 groups: 2013 Table 12, corroborated by Awad (2021),
-    # Table 16. The 2020 Table 11 line break ambiguously puts members
-    # 112,113 beside group 17; the corroborating tables put them in group 16.
     element_groups = [
         [1, 2, 3, 4],
         [5, 8, 11, 14, 17],
@@ -171,43 +160,30 @@ def two_hundred_bar():
             "fixed_nodes": fixed_nodes, "element_groups": element_groups}
 
 
-def verification_truss(name):
-    """Small mechanical trusses with known solutions; connectivity is one-based."""
-    if name in ["test_1", "test_2"]:
+def test_truss(name):
+    """Project-defined test geometry and supports; one-based connectivity."""
+    if name in ["test_1", "test_2", "test_3"]:
         coordinates = [[0.0, 0.0], [100.0, 0.0]]
         connectivity = [[1, 2]]
         prescribed = [[0.0, 0.0], [None, 0.0]]
         groups = [[1]]
         fixed_nodes = [1]
-    elif name == "test_3":
+    elif name == "test_4":
         coordinates = [[0.0, 0.0], [120.0, 0.0], [60.0, 80.0]]
         connectivity = [[1, 3], [2, 3]]
         prescribed = [[0.0, 0.0], [0.0, 0.0], [None, None]]
         groups = [[1, 2]]
         fixed_nodes = [1, 2]
-    elif name == "test_4":
-        coordinates = [[0.0, 100.0], [0.0, 0.0], [100.0, 0.0]]
-        connectivity = [[1, 2], [1, 3], [2, 3]]
-        prescribed = [[0.0, 0.0], [0.0, None], [None, None]]
-        groups = [[1], [2], [3]]
-        fixed_nodes = [1]
     else:
-        raise ValueError("Unknown verification case.")
+        raise ValueError("Unknown test case.")
     return {"coordinates": coordinates, "connectivity": connectivity,
             "youngs_modulus": 10000.0, "density": 0.1, "fixed_nodes": fixed_nodes,
             "prescribed": prescribed, "element_groups": groups}
 
 
-def analytical_weight(name):
-    """Known weights used only for the test convergence reference lines."""
-    weights = {"test_1": 5.0, "test_2": 10.0, "test_3": 25.0,
-               "test_4": 0.1*(0.1*100+0.1*100*math.sqrt(2)+0.5*100)}
-    return weights.get(name)
-
-
 def select_truss(name):
     if name in ["test_1", "test_2", "test_3", "test_4"]:
-        return verification_truss(name)
+        return test_truss(name)
     if name == "10-bar":
         return ten_bar()
     if name == "25-bar":
@@ -219,7 +195,7 @@ def select_truss(name):
 
 def validate_grouping_matrix(matrix, number_of_elements, number_of_groups):
     """Check the binary element-to-independent-area map A = G @ x."""
-    expected_groups = {1: 1, 2: 1, 3: 3, 10: 10, 25: 8, 200: 29}
+    expected_groups = {1: 1, 2: 1, 10: 10, 25: 8, 200: 29}
     if expected_groups.get(number_of_elements) != number_of_groups:
         raise ValueError("The benchmark has an incorrect number of independent area groups.")
     if len(matrix) != number_of_elements or any(len(row) != number_of_groups for row in matrix):

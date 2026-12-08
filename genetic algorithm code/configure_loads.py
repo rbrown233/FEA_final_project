@@ -1,12 +1,12 @@
-"""Benchmark load cases in kips; main.py selects the required cases.
+# This code was developed with the assistance of generative AI.
+"""Generate the nodal force lists for the selected truss and its required load cases.
 
-The 10-bar cases are separate problems. Other benchmarks use all their cases.
-Source: Kim and Byun (2020), Mathematics 8(7), 1087, Sections 3.1, 3.2 and 3.4.
-https://www.mdpi.com/2227-7390/8/7/1087
+Source: https://arxiv.org/abs/1306.1454
+Najian Asl et al. (2016): Secs. 3.1, 3.5, 3.6.1; Fig. 1; Table 8.
 """
 
 def ten_bar_loads(load_case):
-    """Section 3.1 / Figure 2: P1 down at nodes 2,4; P2 up at nodes 1,3."""
+    """Sec. 3.1 / Fig. 1: P1 down at nodes 2,4; P2 up at nodes 1,3."""
     forces = [[0.0, 0.0] for node in range(6)]
     if load_case == 1:
         forces[1] = [0.0, -100.0]
@@ -22,7 +22,7 @@ def ten_bar_loads(load_case):
 
 
 def twenty_five_bar_loads(load_case):
-    """Section 3.2 / Figure 4: top nodes 1,2; middle nodes 3,6."""
+    """Sec. 3.5 / Table 8: top nodes 1,2; middle nodes 3,6."""
     forces = [[0.0, 0.0, 0.0] for node in range(10)]
     if load_case == 1:
         forces[0] = [0.0, 20.0, -5.0]
@@ -38,11 +38,9 @@ def twenty_five_bar_loads(load_case):
 
 
 def two_hundred_bar_loads(load_case):
-    """Section 3.4 / Figure 8: horizontal, vertical, or their combination."""
+    """Sec. 3.6.1: horizontal, vertical, or combined loading."""
     forces = [[0.0, 0.0] for node in range(77)]
-    # Use the 2020 lists: they include Fx at node 34 and Fy at node 57,
-    # which were omitted from the corresponding 2013 paper lists.
-    horizontal_nodes = [1, 6, 15, 20, 29, 34, 43, 48, 57, 62, 71]
+    horizontal_nodes = [1, 6, 15, 20, 29, 43, 48, 57, 62, 71]
     vertical_nodes = [
         1, 2, 3, 4, 5,
         6, 8, 10, 12, 14,
@@ -52,7 +50,7 @@ def two_hundred_bar_loads(load_case):
         34, 36, 38, 40, 42,
         43, 44, 45, 46, 47,
         48, 50, 52, 54, 56,
-        57, 58, 59, 60, 61,
+        58, 59, 60, 61,
         62, 64, 66, 68, 70,
         71, 72, 73, 74, 75,
     ]
@@ -68,21 +66,17 @@ def two_hundred_bar_loads(load_case):
 
 
 def select_loads(truss_name, load_case):
-    """Return lists directly, so future optimization can avoid file I/O."""
+    """Select benchmark loads or project-defined test loads."""
     if type(load_case) is not int:
         raise ValueError("LOAD_CASE must be an integer.")
     if truss_name in ["test_1", "test_2", "test_3", "test_4"]:
         if load_case != 1:
-            raise ValueError("Verification cases have only load case 1.")
-        forces = [[0.0, 0.0] for node in range(2 if truss_name in ["test_1", "test_2"] else 3)]
-        if truss_name == "test_1":
-            forces[1][0] = 10.0
-        elif truss_name == "test_2":
-            forces[1][0] = -10.0
-        elif truss_name == "test_3":
-            forces[2][1] = -16.0
+            raise ValueError("Test cases have only load case 1.")
+        forces = [[0.0, 0.0] for node in range(3 if truss_name == "test_4" else 2)]
+        if truss_name == "test_4":
+            forces[2][1] = 16.0
         else:
-            forces[2][0] = 10.0
+            forces[1][0] = -10.0 if truss_name == "test_2" else 10.0
         return forces
     if truss_name == "10-bar":
         return ten_bar_loads(load_case)
@@ -95,19 +89,20 @@ def select_loads(truss_name, load_case):
 
 def optimization_load_cases(truss_name, load_case):
     """Cases one area design must withstand; 10-bar variants stay separate."""
-    select_loads(truss_name, load_case)  # Validate the selected case first.
+    selected_loads = select_loads(truss_name, load_case)
     if truss_name == "10-bar" or truss_name in ["test_1", "test_2", "test_3", "test_4"]:
         cases = [load_case]
     elif truss_name == "25-bar":
         cases = [1, 2]
     else:  # 200-bar: horizontal, vertical and combined loading.
         cases = [1, 2, 3]
-    return [(case, select_loads(truss_name, case)) for case in cases]
+    return [(case, selected_loads if case == load_case else select_loads(truss_name, case)) for case in cases]
 
 
 def create_inputs(truss_name, load_case):
     """Loading files for the selected optimization problem, in raw list form."""
-    return {"load_cases.txt": [[case, forces] for case, forces in optimization_load_cases(truss_name, load_case)],
-            "external_nodal_forces.txt": select_loads(truss_name, load_case)}
+    cases = optimization_load_cases(truss_name, load_case)
+    return {"load_cases.txt": [[case, forces] for case, forces in cases],
+            "external_nodal_forces.txt": dict(cases)[load_case]}
 
 

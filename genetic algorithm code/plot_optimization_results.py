@@ -1,4 +1,5 @@
-"""Save convergence and verified utilization figures; share basic drawing helpers."""
+# This code was developed with the assistance of generative AI.
+"""Save convergence plots and optimized truss figures showing area sizes and constraint utilization."""
 
 import numpy as np
 import matplotlib
@@ -7,7 +8,6 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
 from matplotlib.cm import ScalarMappable
 from matplotlib.lines import Line2D
-import configure_truss
 import genetic_algorithm
 
 
@@ -71,7 +71,7 @@ def set_axes(ax, points):
         ax.set_aspect("equal", adjustable="box")
 
 
-def plot_convergence(data, history, termination_reason=None):
+def plot_convergence(history, termination_reason=None):
     values = np.asarray(history, dtype=float)  # None becomes NaN; missing feasible weights stay empty.
     fig, axes = plt.subplots(2, 2, figsize=(13, 9), layout="constrained", facecolor="white")
     labels = ["Minimum scalar fitness (lb)", "Best feasible weight (lb)",
@@ -80,7 +80,7 @@ def plot_convergence(data, history, termination_reason=None):
     columns = [1, 2, 5, 4]
     for ax, label, color, column in zip(axes.ravel(), labels, colors, columns):
         ax.plot(values[:, 0], values[:, column], linewidth=2, color=color, alpha=.5)
-        # Six-spoke asterisks stay opaque above the translucent connecting line.
+        # Asterisks stay opaque above the translucent connecting line.
         ax.plot(values[:, 0], values[:, column], linestyle="none", marker=(6, 2, 0),
                 markersize=5, markeredgewidth=.8, color=color)
         ax.set(xlabel="Generation", ylabel=label)
@@ -88,11 +88,6 @@ def plot_convergence(data, history, termination_reason=None):
         ax.grid(alpha=.2)
     weight_ax = axes[0, 1]
     stop_label = "Stagnation (tolerance)" if termination_reason == "Stagnation" else termination_reason
-    analytical = configure_truss.analytical_weight(data.get("truss"))
-    if analytical is not None:
-        weight_ax.axhline(analytical, color="#77518a", ls="--", lw=1.2,
-                          label="Analytical optimum")
-        weight_ax.legend(fontsize=9)
     feasible = np.flatnonzero(np.isfinite(values[:, 2]))
     if feasible.size:
         last = feasible[-1]
@@ -121,7 +116,7 @@ def plot_convergence(data, history, termination_reason=None):
 
 
 def stress_utilization(stresses, data):
-    return np.where(stresses >= 0, stresses/data["tensile_allowable"], -stresses/data["compressive_allowable"])
+    return np.where(stresses >= 0, stresses/data["tensile_allowable"], stresses/data["compressive_allowable"])
 
 
 def plot_structure(data, final):
@@ -130,7 +125,7 @@ def plot_structure(data, final):
     displacement = genetic_algorithm.displacement_utilization(data, final)
     has_displacement = np.any(~np.isnan(displacement))
     size = (14, 7) if xy.shape[1] == 3 else (14, 5) if has_displacement else (8, 13)
-    if data["truss"] in ["test_1", "test_2", "test_3", "test_4"]:
+    if len(connectivity) <= 2:
         size = (14, 5) if has_displacement else (10, 3) if len(connectivity) == 1 else (8, 7)
     fig = plt.figure(figsize=size, layout="constrained", facecolor="white")
     fig.get_layout_engine().set(wspace=.10, w_pad=.15, h_pad=.15)
@@ -169,7 +164,7 @@ def plot_structure(data, final):
 
 
 def plot_results(data, result, final, directory):
-    figures = [(plot_convergence(data, result["history"], result["termination_reason"]), "optimization_convergence.png")]
+    figures = [(plot_convergence(result["history"], result["termination_reason"]), "optimization_convergence.png")]
     if final is not None and final["feasible"]:
         figures.append((plot_structure(data, final), "optimized_truss.png"))
     else:

@@ -1,53 +1,52 @@
-"""Generate explicit optimization bounds; do not change or evaluate the FEM.
+# This code was developed with the assistance of generative AI.
+"""Generate area, stress, and displacement constraints for the selected truss.
 
-Select BENCHMARK in main.py. Stress is in ksi, displacement in
-inches, and area in in^2. Bounds are repeated for every element, global DOF,
-or independent area as appropriate. Importing this module writes no files.
-
-Source: Kim and Byun (2020), Mathematics 8(7), 1087, Sections 3.1, 3.2 and 3.4,
-Table 6. https://www.mdpi.com/2227-7390/8/7/1087
+Source: https://arxiv.org/abs/1306.1454
+Najian Asl et al. (2016): Secs. 3.1, 3.5, 3.6.1; Table 9.
 """
 
 import math
 
 def create_constraints(truss_name, truss):
-    """Return all four expanded constraint lists for one verified benchmark."""
+    """Return all four expanded constraint lists for the selected problem."""
     number_of_elements = len(truss["connectivity"])
     dimensions = len(truss["coordinates"][0])
     number_of_dofs = len(truss["coordinates"]) * dimensions
     displacement = [[None, None] for dof in range(number_of_dofs)]
 
     if truss_name in ["test_1", "test_2", "test_3", "test_4"]:
-        tensile_limit = 25.0 if truss_name == "test_3" else 20.0
-        compressive_limits = [25.0 if truss_name == "test_3" else 10.0] * number_of_elements
+        # Project test limits.
+        tensile_limit = 20.0
+        compressive_limits = [10.0] * number_of_elements
         minimum_area, maximum_area = 0.1, 5.0
         displacement_limit = None
         if truss_name == "test_3":
-            displacement[5] = [-0.1, 0.1]  # Only Node 3's vertical DOF.
+            displacement[2] = [-0.1, 0.1]  # Only Node 2's horizontal DOF.
     elif truss_name == "10-bar":
-        # Section 3.1: +/-25 ksi; +/-2 in in x,y at all free nodes.
+        # Sec. 3.1: +/-25 ksi stress and +/-2 in displacement.
         tensile_limit = 25.0
         compressive_limits = [25.0] * number_of_elements
-        minimum_area, maximum_area = 0.1, 35.0
+        minimum_area, maximum_area = 0.1, 35.0  # Upper bound is project-specific.
         displacement_limit = 2.0
     elif truss_name == "25-bar":
-        # Table 6 gives FIXED compressive allowables for the eight groups.
-        # These are not a newly computed, area-dependent Euler buckling law.
+        # Table 9: fixed stress limits, without an explicit buckling law.
         tensile_limit = 40.0
         group_limits = [35.092, 11.590, 17.305, 35.092, 35.092, 6.759, 6.959, 11.082]
         compressive_limits = [0.0] * number_of_elements
         for group, limit in zip(truss["element_groups"], group_limits):
             for paper_element in group:
                 compressive_limits[paper_element - 1] = limit
-        minimum_area, maximum_area = 0.01, 3.4
+        minimum_area, maximum_area = 0.01, 3.4  # Upper bound is project-specific.
         displacement_limit = 0.35
-    else:  # 200-bar, three-load-case formulation in Section 3.4.
+    elif truss_name == "200-bar":  # Sec. 3.6.1 stress limits; project area search bounds.
         tensile_limit = 10.0
         compressive_limits = [10.0] * number_of_elements
+        # Project search bounds; Sec. 3.6.1 does not specify area bounds.
         minimum_area, maximum_area = 0.1, 100.0
         displacement_limit = None
-        # The project specifies a 100 in^2 upper search bound. This is not
-        # an upper bound claimed by the original three-case reference.
+
+    else:
+        raise ValueError("Unknown truss constraint configuration.")
 
     if displacement_limit is not None:
         for paper_node in range(1, len(truss["coordinates"]) + 1):
@@ -63,6 +62,7 @@ def create_constraints(truss_name, truss):
         "area_constraints.txt": [[minimum_area, maximum_area] for group in truss["element_groups"]],
     }
     validate_constraints(constraints, truss)
+    displacement_limits(displacement)
     return constraints
 
 
@@ -97,3 +97,14 @@ def validate_constraints(constraints, truss):
                     raise ValueError("Area bounds must be positive; an unspecified upper bound may be None.")
 
 
+def displacement_limits(bounds):
+    """Positive symmetric allowable per DOF; NaN denotes no optimization limit."""
+    limits = []
+    for low, high in bounds:
+        if low is None and high is None:
+            limits.append(float("nan"))
+        elif low is None or high is None or high <= 0 or low != -high:
+            raise ValueError("Displacement constraints must be unbounded or symmetric [-limit, limit] with limit > 0.")
+        else:
+            limits.append(high)
+    return limits
